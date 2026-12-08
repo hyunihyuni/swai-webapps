@@ -77,7 +77,7 @@ h1{margin:10px 0 4px;font-size:clamp(26px,6vw,40px);text-align:center}
 .tools{width:min(640px,100%);display:flex;justify-content:space-between;gap:6px;background:#fff;border-radius:22px;padding:8px;box-shadow:0 4px 16px rgba(80,50,160,.08)}
 .tool{flex:1;min-height:64px;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;position:relative}
 .tool svg{width:34px;height:34px}
-.tool small{font-size:12px;font-weight:700;color:var(--sub)}
+.tool small{font-size:12px;white-space:nowrap;letter-spacing:-.3px;font-weight:700;color:var(--sub)}
 .tool.on{background:#e4dcf7}
 .tool:disabled{opacity:.28}
 .tool .lnum{position:absolute;right:calc(50% - 26px);top:30px;font-weight:900;font-size:16px;color:#000}
@@ -246,6 +246,9 @@ input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:50%;bac
     </button>
     <button class="tool" id="tRedo" aria-label="다시하기" disabled>
       <svg viewBox="0 0 40 40" fill="none" stroke="#000" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M26 8l8 8-8 8"/><path d="M34 16H18a10 10 0 000 20h6"/></svg><small>다시하기</small>
+    </button>
+    <button class="tool" id="tClearAll" aria-label="모두 지우기">
+      <svg viewBox="0 0 40 40" fill="none" stroke="#000" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 11h24"/><path d="M16 11V7h8v4"/><path d="M11 11l2 22h14l2-22"/><path d="M17 17v10M23 17v10"/></svg><small>모두 지우기</small>
     </button>
   </div>
   <div class="sizebar">
@@ -498,6 +501,14 @@ function setTool(t){D.tool=t;paintUI();}
 function setLayer(l){D.layer=l;D.color=D.colorBy[l];paintUI();}
 
 $('tPen').onclick=function(){setTool('pen');};
+$('tClearAll').onclick=function(){
+  if(!D.dirty&&!D.undo.length) return;
+  ask('그림을 모두 지울까요? (되돌리기로 다시 살릴 수 있어요)',function(){
+    D.undo.push({l:1,img:ctxL.getImageData(0,0,W,W)}); D.undo.push({l:2,img:ctxC.getImageData(0,0,W,W),pair:true});
+    while(D.undo.length>26) D.undo.shift();
+    D.redo=[]; ctxL.clearRect(0,0,W,W); ctxC.clearRect(0,0,W,W); D.dirty=false; setLayer(1); toast('깨끗해졌어요! 다시 그려 봐요 ✏️');
+  });
+};
 $('tEraser').onclick=function(){setTool('eraser');};
 $('tLayer').onclick=function(){setLayer(D.layer===1?2:1); toast(D.layer===1?'1번 레이어: 밑그림을 그려요 ✏️':'2번 레이어: 색칠해요 🖍️ 선 밖으로 나가도 밑그림은 안 지워져요');};
 $('size').oninput=function(){D.size=Number(this.value);paintUI();};
@@ -510,12 +521,14 @@ function snapshot(){
 }
 $('tUndo').onclick=function(){
   var s=D.undo.pop(); if(!s) return; var c=ctxOf(s.l);
-  D.redo.push({l:s.l,img:c.getImageData(0,0,W,W)}); c.putImageData(s.img,0,0);
-  if(s.l!==D.layer) setLayer(s.l); paintUI();
+  D.redo.push({l:s.l,img:c.getImageData(0,0,W,W),pair:s.pair}); c.putImageData(s.img,0,0);
+  if(s.pair&&D.undo.length){ var s2=D.undo.pop(), c2=ctxOf(s2.l); D.redo.push({l:s2.l,img:c2.getImageData(0,0,W,W)}); c2.putImageData(s2.img,0,0); }
+  D.dirty=true; if(s.l!==D.layer&&!s.pair) setLayer(s.l); paintUI();
 };
 $('tRedo').onclick=function(){
   var s=D.redo.pop(); if(!s) return; var c=ctxOf(s.l);
   D.undo.push({l:s.l,img:c.getImageData(0,0,W,W)}); c.putImageData(s.img,0,0);
+  if(D.redo.length&&D.redo[D.redo.length-1].pair){ var s2=D.redo.pop(), c2=ctxOf(s2.l); D.undo.push({l:s2.l,img:c2.getImageData(0,0,W,W),pair:true}); c2.putImageData(s2.img,0,0); }
   if(s.l!==D.layer) setLayer(s.l); paintUI();
 };
 
