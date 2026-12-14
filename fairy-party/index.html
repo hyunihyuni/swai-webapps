@@ -366,6 +366,16 @@ function fsQueryRoom(room){
       return out;
     });
 }
+/* 요정 수만 세기 — 서버 읽기 1번으로 끝나요(전체 명단을 읽지 않음) */
+function fsCountRoom(room){
+  var body={structuredAggregationQuery:{structuredQuery:{from:[{collectionId:COL}],
+    where:{fieldFilter:{field:{fieldPath:'room'},op:'EQUAL',value:{stringValue:room}}}},
+    aggregations:[{alias:'n',count:{}}]}};
+  return fetch(BASE+':runAggregationQuery?key='+FB.key,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'})
+    .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+    .then(function(rows){ var r=(rows&&rows[0]&&rows[0].result)||null; if(!r) throw new Error('no count');
+      var v=r.aggregateFields&&r.aggregateFields.n; return parseInt((v&&v.integerValue)||'0',10); });
+}
 function fsImg(id){
   return fetch(url(COL+'/'+id+'?mask.fieldPaths=img'),{cache:'no-store'})
     .then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
@@ -621,7 +631,7 @@ function openStage(){
   var link=location.origin+location.pathname;
   $('stUrl').textContent=link.replace(/^https?:\/\//,'');
   fairies=[];byId={};
-  poll(); clearInterval(pollT); pollT=setInterval(poll,POLL_MS);
+  needFull(); poll(); clearInterval(pollT); pollT=setInterval(poll,POLL_MS);
   requestAnimationFrame(loop);
 }
 
@@ -690,13 +700,21 @@ function sticker(im){
   x.drawImage(s,pad,pad); x.drawImage(im,pad,pad);
   return c;
 }
-function removeFairy(id){ var f=byId[id]; if(!f) return; burst(f.x,f.y,14); fairies=fairies.filter(function(x){return x.id!==id;}); delete byId[id]; updateCount(); }
+function removeFairy(id){ var f=byId[id]; if(!f) return; needFull(); burst(f.x,f.y,14); fairies=fairies.filter(function(x){return x.id!==id;}); delete byId[id]; updateCount(); }
 
+/* 서버 읽기 절약: 2.5초마다 '요정 몇 명?'만 묻고(읽기 1번),
+   숫자가 바뀌었거나 1분이 지났을 때만 전체 명단을 읽어요. */
+var FULL_MS = 60000, lastCount = -1, lastFull = 0, countOK = true;
+function needFull(){ lastCount = -1; }
 function poll(){
   if(S.online!==false){
-    fsQueryRoom(S.room).then(function(list){
+    var step = (countOK && lastCount>=0 && Date.now()-lastFull<FULL_MS)
+      ? fsCountRoom(S.room).then(function(n){ return n===lastCount ? null : fullList(); },
+                                 function(){ countOK=false; return fullList(); })
+      : fullList();
+    step.then(function(list){
       if(S.online!==true){S.online=true;$('netBadge').textContent='🟢 서버 연결';}
-      applyList(list);
+      if(list) applyList(list);
     }).catch(function(err){
       S.online=false; $('netBadge').textContent='🟡 이 컴퓨터에서만 (눌러서 이유 보기)';
       S.netErr=(location.protocol==='file:'?'[내 컴퓨터 파일로 열림] ':'')+(err&&err.message?err.message:String(err));
@@ -707,6 +725,9 @@ function poll(){
 }
 $('netBadge').style.cursor='pointer';
 $('netBadge').onclick=function(){ if(S.netErr){ $('mtext').textContent='연결 안 된 이유: '+S.netErr; $('modal').classList.add('show'); $('mok').onclick=$('mno').onclick=function(){$('modal').classList.remove('show');}; } };
+function fullList(){
+  return fsQueryRoom(S.room).then(function(list){ lastCount=list.length; lastFull=Date.now(); return list; });
+}
 function pollLocal(){ applyList(lsGet(lkey(S.room),[]).map(function(x){return {id:x.id,name:x.name,t:x.t,hidden:x.hidden,img:x.img};})); }
 if(bc) bc.onmessage=function(ev){ if(S.online===false && ev.data && ev.data.room===S.room) pollLocal(); };
 
